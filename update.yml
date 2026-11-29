@@ -1,0 +1,134 @@
+name: Karten automatisch aktualisieren
+
+on:
+  schedule:
+    - cron: "23 3 * * 1"     # jeden Montag früh
+  workflow_dispatch:          # per Hand starten
+  push:
+    paths: [".github/workflows/update.yml"]
+
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      KM_VON: "780"   # welcher Rhein-Bereich auf die Seite soll
+      KM_BIS: "800"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Werkzeuge
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+          pip install -q requests beautifulsoup4 pillow
+
+      - name: Neue Karten von ELWIS holen
+        run: |
+          python3 - <<'PY'
+          import base64, io, json, os, re, subprocess, sys, tempfile, time
+          import requests
+          from bs4 import BeautifulSoup
+          from urllib.parse import urljoin
+          from PIL import Image, ImageChops
+
+          START = "https://www.elwis.de/DE/Service/Tiefenatlas-BWaStr/Rhein/Rhein-node"
+          H = {"User-Agent": "Mozilla/5.0 (RheinAngelkarte)"}
+          VON, BIS = float(os.environ["KM_VON"]), float(os.environ["KM_BIS"])
+          num = lambda s: float(s.replace(",", "."))
+
+          def get(u):
+              for i in range(4):
+                  try:
+                      r = requests.get(u, headers=H, timeout=120); r.raise_for_status(); return r
+                  except Exception as e:
+                      print("Versuch", i + 1, e); time.sleep(5 * (i + 1))
+              sys.exit("Download fehlgeschlagen: " + u)
+
+          # 1) Aktuelle PDFs auf ELWIS finden
+          soup = BeautifulSoup(get(START).text, "html.parser")
+          pdfs, ids = [], set()
+          for a in soup.find_all("a", href=True):
+              t = " ".join(a.get_text(" ").split())
+              m = re.search(r"Rhein-km\s*([\d.,]+)\s*bis\s*Rhein-km\s*([\d.,]+)", t)
+              u = urljoin(START, a["href"])
+              if not m or "Altrhein" in t or "Archiv" in u: continue
+              v, b = num(m.group(1)), num(m.group(2))
+              if b <= VON or v >= BIS: continue
+              n = re.search(r"/Rhein/([^/?#]+?)(?:\.pdf)?(?:[?#]|$)", u)
+              pid = n.group(1) if n else t
+              if pid in ids: continue
+              ids.add(pid)
+              d = re.match(r"(\d{4})(\d{2})(\d{2})", pid)
+              pdfs.append({"id": pid, "titel": re.sub(r"\s*\(PDF.*$", "", t), "von": v, "bis": b,
+                           "stand": f"{d.group(3)}.{d.group(2)}.{d.group(1)}" if d else "", "url": u})
+          if not pdfs: sys.exit("Keine PDFs gefunden – ELWIS-Seite geändert?")
+          pdfs.sort(key=lambda p: p["von"])
+
+          html = open("index.html", encoding="utf-8").read()
+          alt = re.search(r"^const KARTEN_DATEN = (.*);$", html, re.M)
+          alt_ids = sorted(p["id"] for p in json.loads(alt.group(1))["pdfs"]) if alt else []
+          if sorted(ids) == alt_ids:
+              print("Alles aktuell – nichts zu tun."); sys.exit(0)
+
+          # 2) PDFs laden und in Bilder umwandeln
+          seiten, fertig = [], []
+          tmp = tempfile.mkdtemp()
+          for p in pdfs:
+              print("Lade", p["titel"], p["stand"])
+              r = get(p["url"])
+              if r.content[:4] != b"%PDF":
+                  s2 = BeautifulSoup(r.text, "html.parser")
+                  l = next((urljoin(r.url, x["href"]) for x in s2.find_all("a", href=True)
+                            if "__blob=publicationFile" in x["href"] or x["href"].split("?")[0].lower().endswith(".pdf")), None)
+                  if not l: sys.exit("Kein PDF-Link: " + p["url"])
+                  r = get(l)
+              pdf = os.path.join(tmp, "k.pdf"); open(pdf, "wb").write(r.content)
+              txt = lambda s: subprocess.run(["pdftotext", "-f", str(s), "-l", str(s), "-layout", pdf, "-"],
+                                             capture_output=True, text=True).stdout
+              n = int(re.search(r"Pages:\s+(\d+)", subprocess.run(["pdfinfo", pdf], capture_output=True, text=True).stdout).group(1))
+              deck = txt(1)
+              soll = re.search(r"Fahrrinnentiefe:\s*([\d,]+)\s*m", deck)
+              glw = re.search(r"\((GlW\s*\d{4})\)", deck)
+              for s in range(1, n + 1):
+                  t = txt(s)
+                  km = re.search(r"Rhein-km\s*([\d.,]+)\s*-\s*([\d.,]+)", t)
+                  if not km: continue
+                  v, b = num(km.group(1)), num(km.group(2))
+                  if b <= VON or v >= BIS: continue
+                  mess = re.search(r"Messung vom\s*([\d.]+)", t)
+                  pre = os.path.join(tmp, "s")
+                  subprocess.run(["pdftoppm", "-r", "130", "-png", "-singlefile", "-f", str(s), "-l", str(s), pdf, pre], check=True)
+                  im = Image.open(pre + ".png").convert("RGB")
+                  box = ImageChops.difference(im, Image.new("RGB", im.size, (255, 255, 255))).getbbox()
+                  if box: im = im.crop(box)
+                  buf = io.BytesIO(); im.save(buf, "WEBP", quality=60, method=6)
+                  seiten.append({"von": v, "bis": b, "messung": mess.group(1) if mess else "", "pdf": p["id"],
+                                 "bild": "data:image/webp;base64," + base64.b64encode(buf.getvalue()).decode()})
+              fertig.append({**p, "soll": num(soll.group(1)) if soll else None, "glwRef": glw.group(1) if glw else None})
+
+          if not seiten: sys.exit("Keine Kartenseiten erzeugt – nichts geändert.")
+          seiten.sort(key=lambda s: s["von"])
+          daten = json.dumps({"pdfs": fertig, "seiten": seiten}, ensure_ascii=False)
+          neu = "const KARTEN_DATEN = " + daten + ";"
+          html = html[:alt.start()] + neu + html[alt.end():] if alt else html
+          open("index.html", "w", encoding="utf-8").write(html)
+          print("index.html neu gebaut:", len(seiten), "Kartenseiten")
+          PY
+
+      - name: Speichern
+        run: |
+          git config user.name "karten-bot"
+          git config user.email "karten-bot@users.noreply.github.com"
+          git add index.html
+          git diff --cached --quiet && echo "Keine Änderung" && exit 0
+          git commit -m "Tiefenkarten aktualisiert"
+          git push
+
+      - name: Seite neu veröffentlichen
+        continue-on-error: true
+        run: |
+          curl -s -X POST -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            https://api.github.com/repos/${{ github.repository }}/pages/builds

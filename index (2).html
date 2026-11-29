@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rhein Angelkarte · Tiefen</title>
+  <style>
+:root {
+  --bg: #07131f; --card: #0e2335; --line: #1d3b57;
+  --text: #e8f2fb; --muted: #8fb0cc; --accent: #39c0ff;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
+
+header { text-align: center; padding: 28px 16px 18px; background: linear-gradient(180deg, #0b3b63, var(--bg)); }
+header h1 { font-size: 1.9rem; }
+header h1 span { color: var(--accent); }
+header p { color: var(--muted); font-size: .95rem; margin-top: 4px; }
+
+main { max-width: 980px; margin: 0 auto; padding: 0 12px 24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
+.card h2 { font-size: 1rem; margin-bottom: 10px; }
+.small { font-size: .8rem; color: var(--muted); margin-top: 8px; }
+
+/* Kilometer */
+.km-row { display: flex; align-items: center; gap: 10px; }
+.arrow { width: 56px; height: 56px; border-radius: 14px; border: none; background: #15324d; color: var(--text); font-size: 2rem; cursor: pointer; }
+.arrow:active { background: var(--accent); color: #022; }
+.km-box { flex: 1; text-align: center; }
+.km-box span { font-size: .75rem; color: var(--muted); display: block; }
+.km-box input { width: 100%; text-align: center; font-size: 2rem; font-weight: 800; background: transparent; border: none; color: var(--text); }
+.km-box input:focus { outline: 2px solid var(--accent); border-radius: 10px; }
+.chips { display: flex; gap: 6px; overflow-x: auto; padding-top: 10px; scrollbar-width: none; }
+.chips button { flex: 0 0 auto; border: 1px solid var(--line); background: #0a1b2b; color: var(--text); border-radius: 99px; padding: 6px 12px; font-size: .85rem; cursor: pointer; }
+.chips button.on { background: var(--accent); color: #022; font-weight: 700; border-color: var(--accent); }
+
+/* Heute */
+.today { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.today .box { background: #0a1b2b; border-radius: 12px; padding: 10px 12px; }
+.today .box span { display: block; font-size: .75rem; color: var(--muted); }
+.today .box b { font-size: 1.35rem; }
+.today .wide { grid-column: 1 / -1; font-size: .92rem; }
+.up { color: #36d399; } .down { color: #f87272; }
+
+/* Karte */
+.map-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.zoom { display: flex; gap: 4px; }
+.zoom button, .zoom a { border: 1px solid var(--line); background: #0a1b2b; color: var(--text); border-radius: 8px; padding: 5px 10px; font-size: .85rem; cursor: pointer; text-decoration: none; }
+.zoom .on { background: var(--accent); color: #022; border-color: var(--accent); }
+.map-wrap { overflow: auto; border-radius: 10px; background: #fff; -webkit-overflow-scrolling: touch; max-height: 75vh; }
+.map-wrap img { display: block; width: 100%; height: auto; }
+
+/* Legende */
+.legend { display: grid; gap: 4px; }
+.row { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; background: #0a1b2b; border-radius: 10px; padding: 6px 10px; font-size: .9rem; }
+.sw { width: 34px; height: 22px; border-radius: 6px; border: 1px solid #ffffff33; }
+.row .now { font-weight: 800; font-size: 1rem; }
+.row small { color: var(--muted); }
+
+/* Tipps */
+.tip { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; font-size: .9rem; }
+.dot { flex: 0 0 22px; height: 22px; border-radius: 50%; border: 1px solid #ffffff44; }
+
+footer { text-align: center; color: var(--muted); font-size: .75rem; padding: 10px 16px 30px; }
+footer a { color: var(--accent); }
+
+.abschnitt { width: 100%; margin-top: 10px; padding: 10px; border-radius: 10px; background: #0a1b2b; color: var(--text); border: 1px solid var(--line); font-size: .9rem; }
+.leer { padding: 30px 10px; text-align: center; color: var(--muted); background: var(--card); }
+
+</style>
+</head>
+<body>
+  <header>
+    <h1>🎣 Rhein<span>Angelkarte</span></h1>
+    <p>Kilometer wählen → Tiefenkarte + wie tief es <b>heute</b> ist</p>
+  </header>
+
+  <main>
+    <!-- Kilometer-Auswahl -->
+    <section class="card">
+      <div class="km-row">
+        <button id="prev" class="arrow" aria-label="Vorheriger Kilometer">‹</button>
+        <div class="km-box">
+          <span>Rhein-km</span>
+          <input id="km" type="number" inputmode="decimal" step="0.1">
+        </div>
+        <button id="next" class="arrow" aria-label="Nächster Kilometer">›</button>
+      </div>
+      <select id="abschnitt" class="abschnitt" aria-label="Abschnitt wählen"></select>
+      <p class="small" id="stand"></p>
+    </section>
+
+    <!-- Pegel heute -->
+    <section class="card today" id="today">Lade Pegel …</section>
+
+    <!-- Karte -->
+    <section class="card map-card">
+      <div class="map-head">
+        <b id="mapTitle">km –</b>
+        <div class="zoom">
+          <button data-z="1" class="on">1×</button>
+          <button data-z="2">2×</button>
+          <button data-z="3">3×</button>
+          <a id="full" target="_blank" rel="noopener">⛶</a>
+        </div>
+      </div>
+      <div class="map-wrap" id="wrap"><img id="mapImg" alt="Tiefenkarte"></div>
+      <p class="small" id="mapDate"></p>
+    </section>
+
+    <!-- Legende mit Live-Tiefe -->
+    <section class="card">
+      <h2>Was bedeuten die Farben?</h2>
+      <div class="legend" id="legend"></div>
+    </section>
+
+    <!-- Tipps -->
+    <section class="card tips">
+      <h2>Schnell-Tipps zum Lesen</h2>
+      <div class="tip"><span class="dot" style="background:#ff0000"></span><p><b>Rot/Gelb</b> = flach, meist Ufer &amp; Buhnenfelder</p></div>
+      <div class="tip"><span class="dot" style="background:linear-gradient(90deg,#ffff00,#008000,#0000ff)"></span><p><b>Wo Farben schnell wechseln</b> = Kante (Abbruch) – hier steigt es steil ab</p></div>
+      <div class="tip"><span class="dot" style="background:#000"></span><p><b>Grau/Schwarz</b> = tiefe Strömungsrinne, Schiffsverkehr</p></div>
+      <div class="tip"><span class="dot" style="background:#fff"></span><p><b>Rote Zahlen</b> auf der Karte = Kilometer-Markierungen (alle 100 m)</p></div>
+    </section>
+  </main>
+
+  <footer>
+    Karten: <a href="https://www.elwis.de/DE/Service/Tiefenatlas-BWaStr/Rhein/Rhein-node" target="_blank" rel="noopener">ELWIS Tiefenatlas</a> (WSV, ohne Gewähr) · Ausgaben: <span id="ausgaben"></span> · prüft sich wöchentlich selbst ·
+    Pegel live: <a href="https://www.pegelonline.wsv.de" target="_blank" rel="noopener">PEGELONLINE</a><br>
+    Der Flussboden ändert sich – Angaben nur ungefähr. Nicht zum Baden/Navigieren nutzen.
+  </footer>
+
+  <script>
+const KARTEN_DATEN = {"pdfs": [], "seiten": []};
+</script>
+<script>
+// Rhein Angelkarte – Tiefenkarten (ELWIS, automatisch aktuell) + Live-Pegel (PEGELONLINE)
+
+// Bezugspegel mit GlW (cm) und zuständigem km-Bereich
+const PEGEL = [
+  { name: "Maxau", id: "MAXAU", glw: 372, von: 334, bis: 386 },
+  { name: "Speyer", id: "SPEYER", glw: 237, von: 386, bis: 412 },
+  { name: "Mannheim", id: "MANNHEIM", glw: 155, von: 412, bis: 434 },
+  { name: "Worms", id: "WORMS", glw: 68, von: 434, bis: 462 },
+  { name: "Mainz", id: "MAINZ", glw: 171, von: 462, bis: 508 },
+  { name: "Oestrich", id: "OESTRICH", glw: 92, von: 508, bis: 540 },
+  { name: "Kaub", id: "KAUB", glw: 77, von: 540, bis: 566 },
+  { name: "Koblenz", id: "KOBLENZ", glw: 77, von: 566, bis: 601 },
+  { name: "Andernach", id: "ANDERNACH", glw: 91, von: 601, bis: 624 },
+  { name: "Bonn", id: "BONN", glw: 142, von: 624, bis: 660 },
+  { name: "Köln", id: "KÖLN", glw: 139, von: 660, bis: 710 },
+  { name: "Düsseldorf", id: "DÜSSELDORF", glw: 91, von: 710, bis: 763 },
+  { name: "Duisburg-Ruhrort", id: "DUISBURG-RUHRORT", glw: 227, von: 763, bis: 794 },
+  { name: "Wesel", id: "WESEL", glw: 174, von: 794, bis: 826 },
+  { name: "Rees", id: "REES", glw: 118, von: 826, bis: 845 },
+  { name: "Emmerich", id: "EMMERICH", glw: 74, von: 845, bis: 900 },
+];
+
+// Farbskala der Karten: 12 Stufen à 20 cm, Mitte = Fahrrinnentiefe des Abschnitts
+const FARBEN = ["#ff0000", "#ff5500", "#ffaa00", "#ffff00", "#80ff80", "#008000",
+  "#00ffff", "#0080ff", "#0000ff", "#aaaaaa", "#555555", "#000000"];
+
+const API = "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations/";
+const $ = (id) => document.getElementById(id);
+const f = (n, d = 1) => n.toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+let DATEN = null;   // karten.json
+let live = {};      // Pegel-ID -> { w, zeit, trend }
+let index = 0;      // aktuelle Seite
+
+// ===== Daten =====
+async function ladeKarten() {
+  DATEN = KARTEN_DATEN;
+  DATEN.pdfById = Object.fromEntries(DATEN.pdfs.map((p) => [p.id, p]));
+}
+
+async function ladePegel(p) {
+  if (!p || live[p.id]) return;
+  try {
+    const base = API + encodeURIComponent(p.id) + "/W/";
+    const [cur, hist] = await Promise.all([
+      fetch(base + "currentmeasurement.json").then((r) => r.json()),
+      fetch(base + "measurements.json?start=P1D").then((r) => r.json()).catch(() => []),
+    ]);
+    live[p.id] = { w: cur.value, zeit: cur.timestamp, trend: hist.length > 1 ? cur.value - hist[0].value : null };
+  } catch (e) {
+    console.warn("Pegel nicht erreichbar", p.id, e);
+  }
+}
+
+const pegelFuer = (km) => PEGEL.find((p) => km >= p.von && km < p.bis) || null;
+
+function seiteFuer(km) {
+  const s = DATEN.seiten;
+  let i = s.findIndex((x) => km >= x.von && km < x.bis);
+  if (i < 0) { // nächstgelegene Seite
+    i = s.reduce((best, x, j) => (Math.abs(x.von - km) < Math.abs(s[best].von - km) ? j : best), 0);
+  }
+  return i;
+}
+
+// ===== Anzeige =====
+function zeigeHeute(seite, pdf) {
+  const box = $("today");
+  const p = pegelFuer(seite.von);
+  if (!pdf.soll || !p) {
+    box.innerHTML = `<div class="wide">ℹ️ Staugeregelter Abschnitt – Wasserstand wird durch Staustufen gehalten. Tiefen siehe Legende im Kartenbild.</div>`;
+    return null;
+  }
+  const l = live[p.id];
+  if (!l) {
+    box.innerHTML = `<div class="wide">⚠️ Pegel ${p.name} gerade nicht erreichbar. Die Karte zeigt die Tiefe bei Niedrigwasser (GlW).</div>`;
+    return null;
+  }
+  const z = (l.w - p.glw) / 100;
+  const zeit = new Date(l.zeit).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const trend = l.trend == null ? "" :
+    `<span class="${l.trend >= 0 ? "up" : "down"}">${l.trend >= 0 ? "▲ steigt" : "▼ fällt"} ${Math.abs(Math.round(l.trend))} cm/24h</span>`;
+  box.innerHTML = `
+    <div class="box"><span>Pegel ${p.name}</span><b>${l.w} cm</b><br><small>${zeit} ${trend}</small></div>
+    <div class="box"><span>Heute mehr Wasser als auf der Karte</span><b>${z >= 0 ? "+" : ""}${f(z, 2)} m</b></div>
+    <div class="wide">👉 Zu jeder Farbe auf der Karte <b>${f(Math.max(z, 0), 1)} m dazurechnen</b> – oder unten in der Tabelle „heute“ ablesen.</div>`;
+  return z;
+}
+
+function zeigeLegende(pdf, z) {
+  if (!pdf.soll) {
+    $("legend").innerHTML = `<p class="small">Für diesen Abschnitt gilt die Legende unten links im Kartenbild.</p>`;
+    return;
+  }
+  const start = pdf.soll - 0.6;
+  const rows = FARBEN.map((c, i) => {
+    const von = i === 0 ? null : start + (i - 1) * 0.2;
+    const bis = i === FARBEN.length - 1 ? null : start + i * 0.2;
+    const txt = (a, b) => a == null ? `unter ${f(b)} m` : b == null ? `über ${f(a)} m` : `${f(a)} – ${f(b)} m`;
+    const heute = z == null ? "–" : txt(von == null ? null : von + z, bis == null ? null : bis + z).replace("unter", "<").replace("über", ">");
+    return `<div class="row"><div class="sw" style="background:${c}"></div><div>${txt(von, bis)}</div><div class="now">${heute}</div></div>`;
+  });
+  $("legend").innerHTML =
+    `<div class="row" style="background:none"><span></span><small>Tiefe auf Karte (Niedrigwasser)</small><small>heute ca.</small></div>` +
+    rows.join("") +
+    `<p class="small">Fahrrinnentiefe hier: ${f(pdf.soll, 2)} m unter ${pdf.glwRef || "GlW"}. Im Zweifel gilt die Legende im Kartenbild.</p>`;
+}
+
+async function zeige(i) {
+  index = Math.max(0, Math.min(DATEN.seiten.length - 1, i));
+  const s = DATEN.seiten[index];
+  const pdf = DATEN.pdfById[s.pdf];
+
+  $("km").value = s.von;
+  history.replaceState(null, "", "?km=" + s.von);
+  $("abschnitt").value = pdf.id;
+  $("stand").innerHTML = `Gemessen am ${s.messung || "?"} · Ausgabe ${pdf.stand} · <a href="https://www.elwis.de/DE/Service/Tiefenatlas-BWaStr/Rhein/Rhein-node" target="_blank" rel="noopener" style="color:var(--accent)">neuere Karte auf ELWIS?</a>`;
+
+  const img = $("mapImg");
+  if (img.src !== s.bild) img.src = s.bild;
+  $("full").onclick = (e) => { e.preventDefault(); const w = window.open(); if (w) w.document.write(`<body style="margin:0;background:#fff"><img src="${s.bild}" style="width:100%">`); };
+  $("mapTitle").textContent = `km ${f(s.von)} – ${f(s.bis)}`;
+  $("mapDate").textContent = "Tipp: 2× / 3× drücken und mit dem Finger verschieben";
+
+
+  zeigeHeute(s, pdf);
+  zeigeLegende(pdf, null);
+  await ladePegel(pegelFuer(s.von));
+  if (DATEN.seiten[index] === s) { const z = zeigeHeute(s, pdf); zeigeLegende(pdf, z == null ? null : Math.round(z * 10) / 10); }
+}
+
+// ===== Zoom =====
+function setZoom(z) {
+  const wrap = $("wrap"), img = $("mapImg");
+  const rel = (wrap.scrollLeft + wrap.clientWidth / 2) / img.clientWidth || 0.5;
+  img.style.width = z * 100 + "%";
+  wrap.scrollLeft = rel * img.clientWidth - wrap.clientWidth / 2;
+  document.querySelectorAll(".zoom button").forEach((b) => b.classList.toggle("on", +b.dataset.z === z));
+}
+
+// ===== Start =====
+async function start() {
+  try {
+    await ladeKarten();
+  } catch (e) {
+    $("today").innerHTML = `<div class="wide">⚠️ karten.json fehlt. Die Karten werden von der GitHub-Automatik erzeugt (Actions-Tab).</div>`;
+    return;
+  }
+  if (!DATEN.seiten.length) {
+    $("today").innerHTML = `<div class="wide">⏳ Die Karten werden gerade automatisch von ELWIS geholt. Bitte in ein paar Minuten neu laden.</div>`;
+    return;
+  }
+  $("ausgaben").textContent = DATEN.pdfs.map((p) => p.stand).join(", ");
+
+  $("abschnitt").innerHTML = DATEN.pdfs.map((p) => `<option value="${p.id}">${p.titel} · Stand ${p.stand}</option>`).join("");
+  $("abschnitt").onchange = (e) => zeige(DATEN.seiten.findIndex((s) => s.pdf === e.target.value));
+  $("prev").onclick = () => zeige(index - 1);
+  $("next").onclick = () => zeige(index + 1);
+  $("km").addEventListener("change", (e) => zeige(seiteFuer(parseFloat(String(e.target.value).replace(",", ".")))));
+  document.querySelectorAll(".zoom button").forEach((b) => (b.onclick = () => setZoom(+b.dataset.z)));
+  document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+    if (e.key === "ArrowLeft") zeige(index - 1);
+    if (e.key === "ArrowRight") zeige(index + 1);
+  });
+
+  const km = parseFloat(new URLSearchParams(location.search).get("km")) || 790;
+  zeige(seiteFuer(km));
+  setInterval(() => { live = {}; zeige(index); }, 15 * 60 * 1000);
+}
+
+start();
+
+</script>
+</body>
+</html>
